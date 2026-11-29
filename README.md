@@ -206,7 +206,14 @@ curl http://127.0.0.1:9020/v1/chat/completions \
 - `agnes-2.5-flash`
 - `agnes-3.0-flash`
 
-The list above reflects the models currently documented by this project. A live `GET /v1/models` response requires both services to be running and Headroom's OpenAI upstream to point to the Agnes proxy on port 9020.
+The list above reflects the models currently documented by this project; it is not a guarantee that every token currently has access to both models. To inspect the live model list exposed through Headroom, run:
+
+```bash
+curl http://127.0.0.1:9010/v1/models \
+  -H "Authorization: Bearer key123"
+```
+
+The request must include the configured proxy credential. A `401` can also come from the upstream provider: if Headroom was started without `--openai-api-url http://127.0.0.1:9020/v1`, it defaults to OpenAI, and an Agnes token will be rejected there. Start the integrated stack with `agnesproxy init` so Headroom is pointed at the local Agnes proxy.
 
 ## Implementation
 

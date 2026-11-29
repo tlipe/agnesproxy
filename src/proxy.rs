@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, SystemTime};
 
 use anyhow::Result;
 use http_body_util::combinators::BoxBody;
@@ -21,14 +21,18 @@ type BoxBodyType = BoxBody<Bytes, BoxError>;
 type HttpsConnector = hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector>;
 
 struct ProxyState {
-    tokens: Vec<String>,
+    store: TokenStore,
+    tokens: RwLock<Vec<String>>,
+    loaded_at: Mutex<Option<SystemTime>>,
     current_key: AtomicUsize,
     client: Client<HttpsConnector, BoxBodyType>,
     upstream: String,
 }
 
 impl ProxyState {
-    fn new(tokens: Vec<String>, upstream: String) -> Self {
+    fn new(store: TokenStore, tokens: Vec<String>, upstream: String) -> Self {
+        let loaded_at = store.modified();
+        
         // Instalar CryptoProvider do rustls (necessário para TLS)
         let _ = rustls::crypto::ring::default_provider().install_default();
         
@@ -45,19 +49,46 @@ impl ProxyState {
             .build(https);
 
         Self {
-            tokens,
+            store,
+            tokens: RwLock::new(tokens),
+            loaded_at: Mutex::new(loaded_at),
             current_key: AtomicUsize::new(0),
             client,
             upstream,
         }
     }
 
+    /// Índice rotativo por requisição. Antes era `load` + gravação só após o
+    /// sucesso, então requisições concorrentes partiam do mesmo token e o pool
+    /// não era distribuído.
     fn next_token_index(&self) -> usize {
-        self.current_key.load(Ordering::Relaxed)
+        self.current_key.fetch_add(1, Ordering::Relaxed)
     }
 
-    fn set_current_key(&self, index: usize) {
-        self.current_key.store(index, Ordering::Relaxed);
+    /// shortcut: um stat por requisição, sem watch nem debounce; trocar por
+    /// notificação de arquivo se o pool crescer ou o disco for lento.
+    fn snapshot(&self) -> Vec<String> {
+        let mtime = self.store.modified();
+        if mtime == *self.loaded_at.lock().unwrap_or_else(|p| p.into_inner()) {
+            return self.read_pool();
+        }
+
+        match self.store.load() {
+            Ok(tokens) => {
+                eprintln!("[PROXY] pool recarregado: {} tokens", tokens.len());
+                *self.tokens.write().unwrap_or_else(|p| p.into_inner()) = tokens.clone();
+                *self.loaded_at.lock().unwrap_or_else(|p| p.into_inner()) = mtime;
+                tokens
+            }
+            Err(error) => {
+                eprintln!("[PROXY] recarga ignorada: {error:#}");
+                self.read_pool()
+            }
+        }
+    }
+
+    fn read_pool(&self) -> Vec<String> {
+        self.tokens.read().unwrap_or_else(|p| p.into_inner()).clone()
     }
 }
 
@@ -77,7 +108,7 @@ pub async fn run_proxy(port: u16, upstream: String) -> Result<()> {
 
     eprintln!("[PROXY] {} tokens carregados", tokens.len());
 
-    let state = Arc::new(ProxyState::new(tokens, upstream));
+    let state = Arc::new(ProxyState::new(store, tokens, upstream));
     let addr = format!("127.0.0.1:{}", port);
 
     eprintln!("[PROXY] bindando porta {}...", port);
@@ -126,12 +157,22 @@ async fn handle_request(
         }
     };
 
+    let tokens = state.snapshot();
+    if tokens.is_empty() {
+        eprintln!("[PROXY] request_rejected reason=no_tokens");
+        let body = box_body(Full::new(Bytes::from("Nenhum token cadastrado.")));
+        return Ok(Response::builder()
+            .status(StatusCode::SERVICE_UNAVAILABLE)
+            .body(body)
+            .unwrap());
+    }
+
     let start_idx = state.next_token_index();
     let mut attempts = 0;
 
     loop {
-        let idx = (start_idx + attempts) % state.tokens.len();
-        let token = &state.tokens[idx];
+        let idx = (start_idx + attempts) % tokens.len();
+        let token = &tokens[idx];
         let attempt_start = std::time::Instant::now();
 
         match forward_request(&parts, &body_bytes, token, &state).await {
@@ -145,7 +186,7 @@ async fn handle_request(
                     elapsed.as_millis()
                 );
 
-                if should_rotate(status) && attempts + 1 < state.tokens.len() {
+                if should_rotate(status) && attempts + 1 < tokens.len() {
                     eprintln!("[PROXY] rotating reason=status_failed token={} status={}",
                         idx + 1,
                         status.as_u16()
@@ -154,7 +195,6 @@ async fn handle_request(
                     continue;
                 }
 
-                state.set_current_key(idx);
                 eprintln!("[PROXY] request_complete total_latency_ms={}", request_start.elapsed().as_millis());
                 return Ok(resp);
             }
@@ -166,7 +206,7 @@ async fn handle_request(
                     elapsed.as_millis()
                 );
 
-                if attempts + 1 < state.tokens.len() {
+                if attempts + 1 < tokens.len() {
                     eprintln!("[PROXY] rotating reason=error token={}", idx + 1);
                     attempts += 1;
                     continue;

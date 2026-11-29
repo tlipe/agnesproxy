@@ -27,7 +27,11 @@ enum Commands {
     /// Adiciona um token
     Add { token: String },
     /// Lista tokens cadastrados
-    List,
+    List {
+        /// Exibe os tokens por extenso em vez de mascarados
+        #[clap(long)]
+        show: bool,
+    },
     /// Remove um token
     Remove,
 }
@@ -47,7 +51,7 @@ async fn main() -> Result<()> {
             run_init(proxy_port, headroom_port, upstream, false).await
         }
         Commands::Add { token } => token_store::TokenStore::new()?.add(&token),
-        Commands::List => token_store::TokenStore::new()?.list(),
+        Commands::List { show } => token_store::TokenStore::new()?.list(show),
         Commands::Remove => remove_token_interactive(),
     };
 
@@ -68,18 +72,40 @@ fn wait_for_enter() {
     let _ = std::io::stdin().read_line(&mut input);
 }
 
+const MENU_ITEMS: [&str; 5] = [
+    "1. Iniciar Proxy",
+    "2. Adicionar Token",
+    "3. Listar Tokens",
+    "4. Remover Token",
+    "5. Sair",
+];
+
+/// ASCII e largura calculada: os box-drawing UTF-8 viravam mojibake no cmd com
+/// codepage 850/866, e o padding fixo desalinhava ao mudar qualquer rótulo.
+fn draw_menu() {
+    let title = "Agnes Token Proxy - Menu Principal";
+    let width = MENU_ITEMS
+        .iter()
+        .map(|item| item.chars().count())
+        .max()
+        .unwrap_or(0)
+        .max(title.chars().count())
+        + 2;
+    let rule = format!("+{}+", "-".repeat(width + 2));
+
+    println!("{rule}");
+    println!("| {:<w$} |", title, w = width);
+    println!("{rule}");
+    for item in MENU_ITEMS {
+        println!("| {:<w$} |", item, w = width);
+    }
+    println!("{rule}");
+}
+
 async fn show_menu() -> Result<()> {
     loop {
         clear_screen();
-        println!("╔══════════════════════════════════════╗");
-        println!("║   Agnes Token Proxy - Menu Principal ║");
-        println!("╠══════════════════════════════════════╣");
-        println!("║  1. Iniciar Proxy                    ║");
-        println!("║  2. Adicionar Token                  ║");
-        println!("║  3. Listar Tokens                    ║");
-        println!("║  4. Remover Token                    ║");
-        println!("║  5. Sair                             ║");
-        println!("╚══════════════════════════════════════╝");
+        draw_menu();
         print!("\nEscolha uma opção: ");
         use std::io::Write;
         let _ = std::io::stdout().flush();
@@ -107,7 +133,16 @@ async fn show_menu() -> Result<()> {
             }
             "3" => {
                 clear_screen();
-                token_store::TokenStore::new()?.list()?;
+                let store = token_store::TokenStore::new()?;
+                store.list(false)?;
+                print!("\nExibir os tokens completos? (s/N): ");
+                let _ = std::io::stdout().flush();
+                let mut answer = String::new();
+                std::io::stdin().read_line(&mut answer)?;
+                if answer.trim().eq_ignore_ascii_case("s") {
+                    println!();
+                    store.list(true)?;
+                }
                 wait_for_enter();
             }
             "4" => {
@@ -135,39 +170,40 @@ fn remove_token_interactive() -> Result<()> {
 
     println!("\nTokens cadastrados:");
     for (i, token) in tokens.iter().enumerate() {
-        let masked = if token.len() > 12 {
-            format!("{}{}{}", &token[..8], "*".repeat(token.len() - 12), &token[token.len()-4..])
-        } else {
-            "*".repeat(token.len())
-        };
-        println!("[{}] {}", i + 1, masked);
+        println!("[{}] {}", i + 1, token_store::TokenStore::mask(token));
     }
 
-    print!("\nDigite o número do token para remover (0 para cancelar): ");
+    print!("\nNúmero ou final do token (0 para cancelar): ");
     use std::io::Write;
     let _ = std::io::stdout().flush();
     let mut choice = String::new();
     std::io::stdin().read_line(&mut choice)?;
-    let choice: usize = match choice.trim().parse() {
-        Ok(n) => n,
-        Err(_) => {
-            println!("Número inválido!");
-            return Ok(());
-        }
-    };
-    if choice == 0 {
+    let choice = choice.trim();
+    if choice == "0" {
         println!("Cancelado.");
         return Ok(());
     }
-    if choice > tokens.len() {
-        println!("Número inválido!");
+
+    let Some(index) = token_store::TokenStore::resolve(&tokens, choice) else {
+        println!("Nada corresponde a \"{choice}\". Use o número da lista ou um final único do token.");
+        return Ok(());
+    };
+    let display = token_store::TokenStore::mask(&tokens[index]);
+
+    println!("Removendo [{}] {}", index + 1, display);
+    print!("Confirma? (s/N): ");
+    let _ = std::io::stdout().flush();
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    if !answer.trim().eq_ignore_ascii_case("s") {
+        println!("Cancelado.");
         return Ok(());
     }
 
     let mut new_tokens = tokens;
-    new_tokens.remove(choice - 1);
+    new_tokens.remove(index);
     store.save(&new_tokens)?;
-    println!("Token removido. Total: {}", new_tokens.len());
+    println!("Token {display} removido. Total: {}", new_tokens.len());
     Ok(())
 }
 

@@ -198,8 +198,9 @@ curl http://127.0.0.1:9020/v1/chat/completions \
 | *(no arguments)* | Opens the interactive menu |
 | `init` | Starts Proxy (9020) and Headroom (9010) directly |
 | `add <token>` | Adds a token to the pool |
-| `list` | Lists all registered tokens |
-| `remove` | Removes a token (interactive menu) |
+| `list` | Lists all registered tokens (masked) |
+| `list --show` | Prints the saved tokens in full |
+| `remove` | Removes a token (pick by list position or unique token suffix) |
 
 ## Available models
 
@@ -223,6 +224,7 @@ The request must include the configured proxy credential. A `401` can also come 
 - **CLI:** clap
 - **Token Storage:** `%LOCALAPPDATA%/AgnesProvider/tokens.txt` on Windows
 - **Rotation Strategy:** Round-robin using an atomic counter
+- **Token Reload:** the running proxy re-reads `tokens.txt` whenever its timestamp changes, so adding or removing a token takes effect without a restart
 - **Integration:** Headroom AI for caching and optimization
 
 ## License

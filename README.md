@@ -163,8 +163,8 @@ curl http://127.0.0.1:9020/v1/chat/completions \
       "apiKey": "key123"
     },
     "models": {
-      "agnes-2.5-flash": {
-        "name": "Agnes 2.5 Flash",
+      "agnes-3.0-flash": {
+        "name": "Agnes 3 Flash",
         "limit": {
           "context": 524288,
           "output": 65536

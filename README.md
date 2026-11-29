@@ -1,12 +1,13 @@
 # Agnes Token Proxy
 
-Automatic token rotation proxy for AgnesAI. Manages multiple tokens using a round-robin strategy and integrates with Headroom AI for caching and request optimization. AgnesProxy.
+Automatic token rotation proxy for AgnesAI. Manages multiple tokens using a round-robin strategy and integrates with Headroom AI for caching and request optimization.
 
 ## Requirements
 
 | Requirement | Version |
 |------------|---------|
-| Headroom AI | ≥ 0.39.1 |
+| Headroom AI CLI | `headroom-ai >= 0.39.1` |
+| Headroom proxy extra | Required (`fastapi`, `uvicorn`, and proxy dependencies) |
 | Rust Toolchain | Stable |
 | AgnesAI Tokens | Valid |
 
@@ -14,14 +15,32 @@ Automatic token rotation proxy for AgnesAI. Manages multiple tokens using a roun
 - Headroom GitHub: https://github.com/headroomlabs-ai/headroom
 - Rust: https://rust-lang.org/tools/install/
 
+### Install Headroom correctly
+
+The Headroom CLI is distributed through Python/PyPI. Install the **proxy extra**, not just the base package:
+
+```powershell
+py -m pip install --upgrade "headroom-ai[proxy]"
+headroom --version
+```
+
+On systems where `py` is unavailable, use:
+
+```bash
+python -m pip install --upgrade "headroom-ai[proxy]"
+headroom --version
+```
+
+> The `headroom-ai` npm package is the TypeScript SDK; it does not install the Python CLI or its proxy server. Installing only the base Python package can leave the proxy dependencies (such as FastAPI) missing.
+
 ## Architecture
 
 ```mermaid
 graph LR
-    A[OpenAI-Compatible Client]
+    A["OpenAI-Compatible Client"]
     B["Headroom AI<br/>Cache + Rate Limiting<br/>Port 9010"]
     C["Agnes Token Proxy<br/>Token Rotation<br/>Port 9020"]
-    D[AgnesAI API]
+    D["AgnesAI API"]
 
     A -->|Requests| B
     B -->|Forward| C
@@ -30,21 +49,16 @@ graph LR
     D -->|Response| C
     C -->|Response| B
     B -->|Cached Response| A
-
-    style A fill:#1e40af,stroke:#3b82f6,color:#fff
-    style B fill:#0f172a,stroke:#334155,color:#e2e8f0
-    style C fill:#0f172a,stroke:#334155,color:#e2e8f0
-    style D fill:#1e40af,stroke:#3b82f6,color:#fff
 ```
 
 ### How It Works
 
 1. **Headroom AI** (port 9010): receives client requests, applies caching and rate limiting.
 2. **Agnes Proxy** (port 9020): receives requests from Headroom, selects a token using round-robin, and forwards the request to AgnesAI.
-3. **Token Rotation**: distributes requests evenly across all registered tokens.
+3. **Token Rotation**: distributes requests across all registered tokens.
 4. **HTTPS**: uses rustls with native system certificates for secure connections.
 
-## agnes-2.5-flash Model
+## `agnes-2.5-flash` Model
 
 | Specification | Value |
 |--------------|-------|
@@ -192,13 +206,15 @@ curl http://127.0.0.1:9020/v1/chat/completions \
 - `agnes-2.5-flash`
 - `agnes-3.0-flash`
 
+The list above reflects the models currently documented by this project. A live `GET /v1/models` response requires both services to be running and Headroom's OpenAI upstream to point to the Agnes proxy on port 9020.
+
 ## Implementation
 
 - **Language:** Rust
 - **HTTP/HTTPS:** hyper + hyper-rustls + rustls
 - **Async Runtime:** tokio
 - **CLI:** clap
-- **Token Storage:** JSON file located at `~/.config/agnes-token-proxy/tokens.json`
+- **Token Storage:** `%LOCALAPPDATA%/AgnesProvider/tokens.txt` on Windows
 - **Rotation Strategy:** Round-robin using an atomic counter
 - **Integration:** Headroom AI for caching and optimization
 

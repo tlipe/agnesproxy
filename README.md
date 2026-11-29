@@ -139,7 +139,7 @@ curl http://127.0.0.1:9020/v1/chat/completions \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer key123" \
   -d '{
-    "model": "agnes-2.5-flash",
+    "model": "agnes-3.0-flash",
     "messages": [
       {
         "role": "user",

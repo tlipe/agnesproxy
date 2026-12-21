@@ -55,7 +55,7 @@ graph LR
 
 1. **Headroom AI** (port 9010): receives client requests, applies caching and rate limiting.
 2. **Agnes Proxy** (port 9020): receives requests from Headroom, selects a token using round-robin, and forwards the request to AgnesAI.
-3. **Token Rotation**: distributes requests across all registered tokens.
+3. **Token Rotation**: spreads requests across the registered tokens and parks any token the upstream throttles, so one 429 does not repeat (see [Rate Limit Handling](#rate-limit-handling-429)).
 4. **HTTPS**: uses rustls with native system certificates for secure connections.
 
 ## `agnes-2.5-flash` Model
@@ -90,6 +90,17 @@ cargo build --release
 # Start (interactive menu)
 ./target/release/agnesproxy
 ```
+
+### Windows installer (MSI)
+
+A bare `.exe` gets flagged by SmartScreen and by endpoint AV often enough that the MSI is the artifact to hand out. It needs WiX v3 (`candle.exe` + `light.exe`); set `WIX_DIR` if they are not in `C:\Users\<you>\.tools\wix314`:
+
+```bash
+bash packaging/build-msi.sh
+# dist/agnesproxy-<version>-x64.msi
+```
+
+The installer is per-machine (needs admin), drops `agnesproxy.exe` in `C:\Program Files\AgnesProxy\` and adds a "Agnes Token Proxy" Start Menu shortcut. It does not touch `PATH` and does not replace tokens you already saved: the pool lives in `%LOCALAPPDATA%\AgnesProvider\tokens.txt`, outside the install folder, so upgrading over an older MSI keeps it.
 
 ### Or use the prebuilt CLI
 
@@ -226,6 +237,33 @@ The request must include the configured proxy credential. A `401` can also come 
 - **Rotation Strategy:** Round-robin using an atomic counter
 - **Token Reload:** the running proxy re-reads `tokens.txt` whenever its timestamp changes, so adding or removing a token takes effect without a restart
 - **Integration:** Headroom AI for caching and optimization
+
+## Rate Limit Handling (429)
+
+Agnes limits are per token (RPM and TPM), so a 429 is treated as a token-level event rather than a reason to beat on the rest of the pool.
+
+| Upstream answer | Behaviour |
+|---|---|
+| `429` | token is parked for `Retry-After` when the header is sent, otherwise 3s doubled per strike, capped at 90s |
+| `401` / `402` / `403` | token is parked 60s, so a revoked or out-of-credit key stops absorbing attempts |
+| connection error or 30s timeout | token is parked 2s, then rotation continues |
+| pool parked before the first call | answered `429` + `Retry-After` matching the soonest token, not a bare 502 the client would retry at once |
+| pool parks mid-request | the request waits up to ~20s for the soonest token to wake; past that the last upstream error body is replayed with `Retry-After` |
+| more than `AGNES_CONCURRENCY` requests in flight | answered `429` + `Retry-After: 5` without reaching the upstream |
+| `2xx` | strikes are cleared, so the next throttle starts from the base cooldown again |
+| `400` / `404` | passed through untouched; a client-side error says nothing about the token's quota, so strikes stay |
+
+Both `Retry-After` forms are read: delta-seconds and HTTP-date. A value is trusted up to 300s; longer than that the token is retried sooner, because a quota window that closes early should not cost a restart.
+
+Before this, a single client request could fire one upstream call per token, immediately, and a 429 token became eligible again on the very next request. That is how one rate limit turned into a repeating one: the burst rate was `pool_size x client_concurrency`. A request now costs at most 3 upstream calls and stops taking new attempts after ~20s (an upstream call already issued keeps its own 30s timeout), and concurrent upstream call setups are capped so parallel agents queue instead of stacking.
+
+The in-flight ceiling is tunable without a rebuild:
+
+```powershell
+$env:AGNES_CONCURRENCY = "8"
+```
+
+Raise it for a large pool with per-token limits; lower it when the whole account shares one TPM window.
 
 ## License
 

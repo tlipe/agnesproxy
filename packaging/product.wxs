@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- WiX v3 source. Build: packaging/build-msi.sh (candle -arch x64 + light).
-     ExePath/LicensePath vêm por -d do script; Version hardcoded igual Cargo.toml. -->
+     ExePath/LicensePath/Version vêm por -d do script; Version lida de Cargo.toml. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*"
            Name="Agnes Token Proxy"
            Language="1033"
-           Version="1.0.0"
+           Version="$(var.Version)"
            Manufacturer="_Kolt"
            UpgradeCode="A15AE07B-6975-4FA4-999A-A9069764BA60">
 

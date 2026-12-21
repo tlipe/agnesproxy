@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- WiX v3 source. Build: packaging/build-msi.sh (candle -arch x64 + light).
+     ExePath/LicensePath vêm por -d do script; Version hardcoded igual Cargo.toml. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*"
+           Name="Agnes Token Proxy"
+           Language="1033"
+           Version="1.0.0"
+           Manufacturer="_Kolt"
+           UpgradeCode="A15AE07B-6975-4FA4-999A-A9069764BA60">
+
+    <Package InstallerVersion="200" Compressed="yes" InstallScope="perMachine" Platform="x64"/>
+
+    <MajorUpgrade DowngradeErrorMessage="Uma versao mais nova do [ProductName] ja esta instalada."/>
+    <MediaTemplate EmbedCab="yes"/>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="AgnesProxy"/>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="Agnes Token Proxy"/>
+      </Directory>
+    </Directory>
+
+    <!-- Padrao do template WiX v3: atalho nao-advertizado exige KeyPath HKCU
+         (ICE43/ICE57). O exe e console-subsystem (cargo default), entao o atalho
+         abre janela de console nativamente, sem manifest tweak nem cmd /k. -->
+    <DirectoryRef Id="ApplicationProgramsFolder">
+      <Component Id="ApplicationShortcut" Guid="6C2D93F1-4A5B-4C8E-9D0F-1E2A3B4C5D6E">
+        <Shortcut Id="StartMenuShortcut"
+                  Name="Agnes Token Proxy"
+                  Target="[!AgnesProxyExe]"
+                  WorkingDirectory="INSTALLFOLDER"/>
+        <RemoveFolder Id="RemoveAppFolder" On="uninstall"/>
+        <RegistryValue Root="HKCU" Key="Software\_Kolt.AgnesTokenProxy"
+                       Name="installed" Type="integer" Value="1" KeyPath="yes"/>
+      </Component>
+    </DirectoryRef>
+
+    <Component Id="AgnesExe" Directory="INSTALLFOLDER" Guid="7B1E2C3D-5F6A-4789-B0C1-D2E3F4A5B6C7">
+      <File Id="AgnesProxyExe" Source="$(var.ExePath)" KeyPath="yes"/>
+    </Component>
+
+    <Component Id="LicenseFile" Directory="INSTALLFOLDER" Guid="8C2F3D4E-6A7B-4890-C1D2-E3F4A5B6C7D8">
+      <File Id="LicenseTxt" Source="$(var.LicensePath)" Name="LICENSE.txt"/>
+    </Component>
+
+    <Feature Id="Complete" Title="Agnes Token Proxy" Level="1" Display="expand">
+      <ComponentRef Id="AgnesExe"/>
+      <ComponentRef Id="LicenseFile"/>
+      <ComponentRef Id="ApplicationShortcut"/>
+    </Feature>
+  </Product>
+</Wix>

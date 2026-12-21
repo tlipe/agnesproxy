@@ -9,6 +9,7 @@ Automatic token rotation proxy for AgnesAI. Manages multiple tokens using a roun
 | Headroom AI CLI | `headroom-ai >= 0.39.1` |
 | Headroom proxy extra | Required (`fastapi`, `uvicorn`, and proxy dependencies) |
 | Rust Toolchain | Stable |
+| WiX Toolset v3 | Only when building the MSI (`candle.exe` + `light.exe`) |
 | AgnesAI Tokens | Valid |
 
 - Get your tokens here: https://platform.agnes-ai.com/
@@ -102,9 +103,11 @@ bash packaging/build-msi.sh
 
 The installer is per-machine (needs admin), drops `agnesproxy.exe` in `C:\Program Files\AgnesProxy\` and adds a "Agnes Token Proxy" Start Menu shortcut. It does not touch `PATH` and does not replace tokens you already saved: the pool lives in `%LOCALAPPDATA%\AgnesProvider\tokens.txt`, outside the install folder, so upgrading over an older MSI keeps it.
 
-### Or use the prebuilt CLI
+### Or download a release
 
 https://github.com/tlipe/agnesproxy/releases
+
+`v1.2.0` carries both assets: `agnesproxy-1.2.0-x64.msi` and the bare `agnesproxy.exe`. Neither is code-signed, so the MSI is the one that gets through SmartScreen and endpoint AV. SHA-256 for each file is listed in the release notes.
 
 ## Usage
 
@@ -264,6 +267,14 @@ $env:AGNES_CONCURRENCY = "8"
 ```
 
 Raise it for a large pool with per-token limits; lower it when the whole account shares one TPM window.
+
+## Version history
+
+| Version | Highlights |
+|---------|------------|
+| `1.2.0` | Per-token cooldown on `429`, `Retry-After` support, attempt and concurrency caps, MSI installer |
+| `1.1.0` | Saved-token display, pool reload without a restart, safer token removal |
+| `1.0.0` | Round-robin proxy with Headroom integration, bare `.exe` asset |
 
 ## License
 
